@@ -1,16 +1,56 @@
 from datetime import datetime, date
 
-def create_board(): #O(1)
+class Node:
+  def __init__(self, data):
+    self.data = data
+    self.next = None
+
+class LinkedQueue:
+  def __init__(self):
+    self.head = None
+    self.tail = None
+    self._size = 0
+
+  def enqueue(self, item): # O(1)
+    new_node = Node(item)
+    if self.tail is None:
+      self.head = new_node
+      self.tail = new_node
+    else:
+      self.tail.next = new_node
+      self.tail = new_node
+    self._size += 1
+
+  def dequeue(self): # O(1)
+    if self.head is None:
+      return None
+    data = self.head.data
+    self.head = self.head.next
+    self._size -= 1
+    if self.head is None:
+      self.tail = None
+    return data
+
+  def is_empty(self):
+    return self.head is None
+
+  def size(self):
+    return self._size
+
+
+def create_board(): # O(1)
   return {
     "Urgent": [],
     "1 Week": [],
     "1 Month": [],
-    "Later": []
+    "Later": [],
+    "history": [],
+    "notifications": LinkedQueue()
   }
 
 def new_id(board): # O(n)
   total_id = 0
-  for list_name in board:
+  for list_name in ["Urgent", "1 Week", "1 Month", "Later"]:
     total_id += len(board[list_name])
   return total_id
 
@@ -51,16 +91,21 @@ def add_card(board, title, description, due, assignee, labels): # O(1)
     "labels": labels
   }
   board[target_list].append(card)
+  
+  board["history"].append(("add", card, target_list))
+  board["notifications"].enqueue(("add", f"Card '{title}' added to {target_list}"))
+  
   print(f"✅ Card added successfully to '{target_list}' with ID {card['id']}.")
   return card
 
 def edit_card(board, card_id, title=None, description=None, due=None, assignee=None, labels=None): # O(n)
   """Edits an existing card and re-sorts it if the due date changes."""
   for list_name, cards in board.items():
-    if list_name == "Urgent":
+    if list_name in ["Urgent", "history", "notifications"]:
       continue
     for index, card in enumerate(cards):
       if card["id"] == card_id:
+        old_card_state = card.copy()
         if title: card["title"] = title
         if description: card["description"] = description
         if assignee: card["assignee"] = assignee
@@ -72,6 +117,9 @@ def edit_card(board, card_id, title=None, description=None, due=None, assignee=N
           if new_list_name != list_name:
             cards.pop(index)
             board[new_list_name].append(card)
+        
+        board["history"].append(("edit", card_id, old_card_state))
+        board["notifications"].enqueue(("edit", f"Card ID {card_id} updated"))
         print("✏️ Card updated successfully.")
         return card
   print("❌ Card not found for editing.")
@@ -79,28 +127,36 @@ def edit_card(board, card_id, title=None, description=None, due=None, assignee=N
 
 def remove_card(board, card_id): # O(n)
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for index, card in enumerate(cards):
       if card["id"] == card_id:
-        cards.pop(index)
+        removed_card = cards.pop(index)
         board["Urgent"] = [c for c in board["Urgent"] if c["id"] != card_id]
+        
+        board["history"].append(("remove", removed_card, list_name, index))
+        board["notifications"].enqueue(("remove", f"Card '{removed_card['title']}' deleted"))
         print(f"🗑️ Card ID {card_id} removed from the board.")
-        return card
+        return removed_card
   print("❌ Card not found for removal.")
   return None
 
 def flag_card_as_urgent(board, card_id):
   for list_name, cards in board.items():
-    if list_name == "Urgent":
+    if list_name in ["Urgent", "history", "notifications"]:
       continue
     for card in cards:
       if card["id"] == card_id:
         if not any(c["id"] == card_id for c in board["Urgent"]):
           urgent_card = card.copy()
           board["Urgent"].append(urgent_card)
+          board["history"].append(("flag_urgent", card_id))
+          board["notifications"].enqueue(("flag", f"Card '{card['title']}' flagged as Urgent"))
           print(f"🔥 Card '{card['title']}' flagged and copied to Urgent list.")
           return urgent_card
         else:
           print("⚠️ Card is already in the Urgent list.")
+          return None
   print("❌ Card not found.")
   return None
 
@@ -108,6 +164,7 @@ def remove_from_urgent(board, card_id):
   for index, card in enumerate(board["Urgent"]):
     if card["id"] == card_id:
       removed = board["Urgent"].pop(index)
+      board["notifications"].enqueue(("unflag", f"Card '{removed['title']}' removed from Urgent list."))
       print(f"🗑️ Card '{removed['title']}' removed from Urgent list.")
       return removed
   print("❌ Card not found in Urgent list.")
@@ -116,10 +173,13 @@ def remove_from_urgent(board, card_id):
 def add_label_to_card(board, card_id, label): # O(n)
   found = False
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for card in cards:
       if card["id"] == card_id:
         if label not in card["labels"]:
           card["labels"].append(label)
+          board["notifications"].enqueue(("label", f"Added label '{label}' to card ID {card_id}"))
           print(f"🏷️ Added label '{label}' to card ID {card_id}.")
         else:
           print(f"⚠️ Card already has the label '{label}'.")
@@ -130,10 +190,13 @@ def add_label_to_card(board, card_id, label): # O(n)
 def remove_label_from_card(board, card_id, label): # O(n)
   found = False
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for card in cards:
       if card["id"] == card_id:
         if label in card["labels"]:
           card["labels"].remove(label)
+          board["notifications"].enqueue(("label", f"Removed label '{label}' from card ID {card_id}"))
           print(f"🗑️ Removed label '{label}' from card ID {card_id}.")
         else:
           print(f"⚠️ Label '{label}' not found on this card.")
@@ -141,8 +204,60 @@ def remove_label_from_card(board, card_id, label): # O(n)
   if not found:
     print("❌ Card not found.")
 
+def undo(board): # O(1) or O(n)
+  """Undoes the last board action using the history stack."""
+  if not board["history"]:
+    print("Nothing to undo")
+    return
+  
+  action = board["history"].pop()
+  action_type = action[0]
+  
+  if action_type == "add":
+    _, card, target_list = action
+    board[target_list] = [c for c in board[target_list] if c["id"] != card["id"]]
+    board["Urgent"] = [c for c in board["Urgent"] if c["id"] != card["id"]]
+    board["notifications"].enqueue(("undo", f"Undone: Add card '{card['title']}'"))
+    print(f"↩️ Undone addition of card '{card['title']}'.")
+  elif action_type == "remove":
+    _, card, original_list, original_index = action
+    board[original_list].insert(original_index, card)
+    board["notifications"].enqueue(("undo", f"Undone: Remove card '{card['title']}'"))
+    print(f"↩️ Restored removed card '{card['title']}' back to {original_list}.")
+  elif action_type == "flag_urgent":
+    _, card_id = action
+    board["Urgent"] = [c for c in board["Urgent"] if c["id"] != card_id]
+    board["notifications"].enqueue(("undo", f"Undone: Flag card ID {card_id} urgent"))
+    print(f"↩️ Undone urgent flag for card ID {card_id}.")
+  elif action_type == "edit":
+    _, card_id, old_state = action
+    for list_name, cards in board.items():
+      if list_name in ["Urgent", "history", "notifications"]:
+        continue
+      for index, card in enumerate(cards):
+        if card["id"] == card_id:
+          cards.pop(index)
+          correct_list = determine_urgency_list(old_state["due_date_obj"])
+          board[correct_list].append(old_state)
+          board["notifications"].enqueue(("undo", f"Undone: Edit on card ID {card_id}"))
+          print(f"↩️ Undone edit on card ID {card_id}.")
+          return
+
+def read_notifications(board):
+  print("\n--- Notification Feed (Oldest First) ---")
+  if board["notifications"].is_empty():
+    print("No new notifications.")
+    return
+  
+  while not board["notifications"].is_empty():
+    notif = board["notifications"].dequeue()
+    print(f"📢 [{notif[0].upper()}] {notif[1]}")
+  print("----------------------------------------")
+
 def search_by_title(board, text): # O(n)
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for card in cards:
       if card["title"].lower() == text.lower():
         print(f"🔍 Found in [{list_name}] -> ID: {card['id']} | Title: {card['title']} | Due: {card['due date']}")
@@ -153,6 +268,8 @@ def search_by_title(board, text): # O(n)
 def filter_by_assignee(board, name): # O(n)
   filtered_cards = []
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for card in cards:
       if card["assignee"].lower() == name.lower():
         filtered_cards.append((list_name, card))
@@ -167,6 +284,8 @@ def filter_by_assignee(board, name): # O(n)
 def filter_by_label(board, label): # O(n)
   filtered_cards = []
   for list_name, cards in board.items():
+    if list_name in ["history", "notifications"]:
+      continue
     for card in cards:
       if any(l.lower() == label.lower() for l in card["labels"]):
         filtered_cards.append((list_name, card))
@@ -183,7 +302,7 @@ def get_id(card):
 
 def cards_in_id_order(board): # O(nlogn)
   cards = []
-  for list_name in board:
+  for list_name in ["Urgent", "1 Week", "1 Month", "Later"]:
     cards.extend(board[list_name])
   return sorted(cards, key=get_id)
 
@@ -211,7 +330,8 @@ def sort_by_due(cards): # O(n^2)
 
 def display_board(board):
   print("\n================= COLLEGE APPLICATION BOARD =================")
-  for tier, cards in board.items():
+  for tier in ["Urgent", "1 Week", "1 Month", "Later"]:
+    cards = board[tier]
     print(f"\n📌 **{tier}** ({len(cards)} tasks):")
     if not cards:
       print("   (No tasks)")
@@ -219,11 +339,13 @@ def display_board(board):
       print(f"   - [ID: {card['id']}] {card['title']} | Due: {card['due date']} | Assignee: {card['assignee']} | Labels: {card['labels']}")
   print("\n===========================================================")
 
-
 def main():
   board = create_board()
 
   while True:
+    notif_count = board["notifications"].size()
+    notif_label = f"Notifications ({notif_count} new)" if notif_count > 0 else "Notifications (0 new)"
+
     print("\n--- Menu ---")
     print("1. View Board")
     print("2. Add Card")
@@ -236,9 +358,11 @@ def main():
     print("9. Add Label to Card")
     print("10. Remove Label from Card")
     print("11. Filter by Label")
-    print("12. Exit")
+    print(f"12. {notif_label}")
+    print("13. Undo Last Change")
+    print("14. Exit")
     
-    choice = input("Select an option (1-12): ").strip()
+    choice = input("Select an option (1-14): ").strip()
     
     if choice == "1":
       display_board(board)
@@ -306,10 +430,14 @@ def main():
       label = input("Enter label to filter by (e.g., 'Stanford' or 'Essay'): ").strip()
       filter_by_label(board, label)
     elif choice == "12":
+      read_notifications(board)
+    elif choice == "13":
+      undo(board)
+    elif choice == "14":
       print("👋 Exiting app. Good luck with your college applications!")
       break
     else:
-      print("❌ Invalid choice. Please enter a number between 1 and 12.")
+      print("❌ Invalid choice. Please enter a number between 1 and 14.")
 
 if __name__ == "__main__":
   main()
